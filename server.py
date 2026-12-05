@@ -7,7 +7,7 @@ import requests
 from flask import Flask, jsonify, request, send_file
 from fpdf import FPDF
 from PIL import Image, UnidentifiedImageError
-from enma import Enma, Sources
+from enma import Enma, Sources, CloudFlareConfig
 
 app = Flask(__name__)
 
@@ -119,7 +119,38 @@ def nh_to_pdf():
     try:
         enma = Enma[Sources]()
         enma.source_manager.set_source(Sources.NHENTAI)
-        doujin = enma.get(identifier=nh_code, with_symbolic_links=True)
+
+        # NHentai may reject datacenter requests without a valid Cloudflare
+        # clearance cookie. Never hard-code browser credentials in the repo.
+        nhentai_source = enma.source_manager.source
+        nhentai_source.set_config(
+            config=CloudFlareConfig(
+                user_agent=os.environ.get(
+                    "NHENTAI_USER_AGENT",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/131.0.0.0 Safari/537.36",
+                ),
+                cf_clearance=os.environ.get("NHENTAI_CF_CLEARANCE", ""),
+            )
+        )
+
+        try:
+            doujin = enma.get(identifier=nh_code, with_symbolic_links=True)
+        except Exception as exc:
+            if exc.__class__.__name__ == "Forbidden":
+                app.logger.warning(
+                    "NHentai rejected the request. Check NHENTAI_CF_CLEARANCE "
+                    "and NHENTAI_USER_AGENT environment variables."
+                )
+                return error(
+                    "NHentai blocked this server request (403). Configure "
+                    "NHENTAI_CF_CLEARANCE and NHENTAI_USER_AGENT in Vercel "
+                    "Environment Variables using a valid browser session, "
+                    "then redeploy.",
+                    502,
+                )
+            raise
 
         if not doujin:
             return error("Doujin not found", 404)
