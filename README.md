@@ -38,3 +38,17 @@ python server.py
 ```
 
 The server listens on port 3000 by default.
+
+## NHentai access configuration
+
+NHentai can reject requests from serverless/datacenter IP addresses with HTTP 403. This is an upstream access-control response, not a PDF conversion failure.
+
+If the API returns that response, configure these Vercel Production environment variables:
+
+- `NHENTAI_USER_AGENT`: the User-Agent copied from your browser's NHentai request.
+- `NHENTAI_CF_CLEARANCE`: the current `cf_clearance` cookie from the same browser session.
+
+Find them in your browser's developer tools under Network, select the request to `nhentai.net`, then inspect Request Headers and Cookies. Add the values under Vercel Project Settings → Environment Variables, then redeploy. Do not commit cookies or API credentials to GitHub. Clearance cookies expire and may need refreshing.
+
+The application reads these values at runtime and passes them to Enma's NHentai source configuration. If NHentai still rejects the request, its access policy may be blocking the Vercel egress IP; changing PDF code cannot override that upstream restriction.
+
