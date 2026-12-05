@@ -1,66 +1,82 @@
 # WebP to PDF API
 
-Convert an NHentai gallery into a PDF and receive it in one request.
+A lightweight Python service that retrieves image-based gallery pages and packages them into a downloadable PDF.
 
-This version uses the official NHentai API v2 for gallery metadata and the NHentai image CDN for page images. Enma has been removed.
+Built with Flask, Requests, Pillow, and fpdf2. Designed for serverless deployment on Vercel.
 
-## Deploy
+## Features
 
-This project targets Vercel's Python runtime. Import the repository into Vercel and deploy.
+- Generate a PDF from a gallery ID in a single request.
+- Preserve each page's aspect ratio.
+- Return the PDF directly without temporary file hosting.
+- Support optional upstream API authentication.
+- Validate image sources and enforce download limits.
+- Return structured JSON errors when an upstream request fails.
 
 ## API
+
+### Convert a gallery
 
 ```http
 GET /api/nh_to_pdf?id=123456
 ```
 
-The endpoint returns an `application/pdf` attachment directly. No second download request or persistent server-side storage is needed.
+Returns a PDF attachment with the gallery ID and title in the filename.
 
-## Health check
+### Health check
 
 ```http
 GET /
 ```
 
-Returns JSON showing the service status and the API version in use.
+Returns a small JSON response indicating that the service is running.
+
+## Deployment
+
+The project uses Vercel's Python runtime.
+
+1. Import this repository into Vercel.
+2. Keep the project root as the deployment root.
+3. Deploy using the included `vercel.json` configuration.
+4. Add optional environment variables if your upstream API account requires authentication.
 
 ## Configuration
 
-The API works without an API key for public gallery metadata. To use an NHentai API key, add this Vercel environment variable:
+| Variable | Required | Description |
+|---|---|---|
+| `NHENTAI_API_KEY` | No | Optional API key for authenticated upstream requests. |
+| `NHENTAI_USER_AGENT` | No | Custom User-Agent used for upstream API and image requests. |
 
-- `NHENTAI_API_KEY`: your NHentai API key. The application sends it as `Authorization: Key YOUR_API_KEY`.
+Configure variables in **Vercel → Project Settings → Environment Variables**, then redeploy. Keep credentials out of source control.
 
-Optional:
+## Resource limits
 
-- `NHENTAI_USER_AGENT`: descriptive User-Agent sent to NHentai. Defaults to this project's name and repository URL.
+To keep serverless execution predictable, each conversion is subject to these limits:
 
-Set variables in Vercel Project Settings → Environment Variables, then redeploy. Never commit API keys or browser cookies to GitHub.
+- Gallery IDs must be numeric.
+- Maximum of 300 pages per gallery.
+- Maximum of 20 MB per image.
+- Maximum of 180 MB total source-image data.
+- Maximum of 60 megapixels per image.
+- Bounded network request timeouts.
 
-## Limits and behavior
-
-- Numeric gallery IDs only.
-- Up to 300 pages per gallery.
-- Up to 20 MB per source image.
-- Up to 180 MB total source-image data per conversion.
-- Image dimensions are limited to 60 megapixels per page.
-- Bounded request timeouts.
-- PDF pages preserve the source image aspect ratio.
-- API and CDN errors are returned as JSON with useful HTTP status codes.
-- The image CDN hosts are restricted to known NHentai image domains. No arbitrary image URLs are fetched.
+The service rejects unsupported or corrupt images and reports upstream API or CDN failures as JSON responses.
 
 ## Local development
+
+Requires Python 3.10 or newer.
 
 ```bash
 python -m pip install -r requirements.txt
 python server.py
 ```
 
-The server listens on port 3000 by default.
+The development server listens on port 3000 by default. Set the `PORT` environment variable to use another port.
 
-## Notes
+## Implementation
 
-NHentai API v2 documents gallery metadata at `/api/v2/galleries/{gallery_id}`. Public gallery metadata does not require an API key, but requests are rate-limited. An API key may increase the available rate limit where the API permits it.
+Gallery metadata is retrieved through the upstream v2 API. Page images are fetched from the provider's image CDN and converted to PDF in memory with fpdf2.
 
-The API v2 gallery download route provides archive formats such as ZIP/CBZ, not PDF. This project intentionally downloads the individual page images and builds a PDF with fpdf2 so the existing PDF endpoint and response format remain unchanged.
+The archive download endpoint offered by the upstream provider is not used because this service returns PDF output. The PDF is generated during the request and is not stored between invocations.
 
-NHentai can still restrict requests from particular hosting-provider IP addresses. Moving from Enma to API v2 removes the old Enma integration and its legacy request path, but cannot guarantee that Vercel's network egress will always be allowed by NHentai.
+Availability depends on the upstream API and image CDN, including their rate limits and hosting-provider access policies.
