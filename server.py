@@ -614,10 +614,14 @@ def search_galleries():
             400,
         )
 
+    # NHentai's API uses "date" for its newest/date-ordered results.
+    # Keep "newest" as a friendly public alias, but translate it upstream.
+    upstream_sort = "date" if sort == "newest" else sort
+
     try:
         payload = public_api_get(
             "/search",
-            params={"query": query, "page": page, "sort": sort},
+            params={"query": query, "page": page, "sort": upstream_sort},
         )
         return jsonify(payload)
     except UpstreamError as exc:
