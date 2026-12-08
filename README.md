@@ -1,16 +1,16 @@
 # WebP to PDF API
 
-A lightweight Python service that retrieves image-based gallery pages and packages them into a downloadable PDF.
+A lightweight Python service that converts gallery archives into downloadable PDF files.
 
 Built with Flask, Requests, Pillow, and fpdf2. Designed for serverless deployment on Vercel.
 
 ## Features
 
-- Generate a PDF from a gallery ID in a single request.
-- Preserve each page's aspect ratio.
+- Request a CBZ archive from the upstream API.
+- Convert archive pages into a PDF in a single request.
+- Preserve image proportions on A4 pages.
 - Return the PDF directly without temporary file hosting.
-- Support optional upstream API authentication.
-- Validate image sources and enforce download limits.
+- Validate archive URLs, image types, and resource limits.
 - Return structured JSON errors when an upstream request fails.
 
 ## API
@@ -21,7 +21,7 @@ Built with Flask, Requests, Pillow, and fpdf2. Designed for serverless deploymen
 GET /api/nh_to_pdf?id=123456
 ```
 
-Returns a PDF attachment with the gallery ID and title in the filename.
+Returns an `application/pdf` attachment named with the gallery ID. The response also includes an `X-Page-Count` header.
 
 ### Health check
 
@@ -38,16 +38,18 @@ The project uses Vercel's Python runtime.
 1. Import this repository into Vercel.
 2. Keep the project root as the deployment root.
 3. Deploy using the included `vercel.json` configuration.
-4. Add optional environment variables if your upstream API account requires authentication.
+4. Configure the upstream API credentials described below.
 
 ## Configuration
 
 | Variable | Required | Description |
 |---|---|---|
-| `NHENTAI_API_KEY` | No | Optional API key for authenticated upstream requests. |
-| `NHENTAI_USER_AGENT` | No | Custom User-Agent used for upstream API and image requests. |
+| `NHENTAI_API_KEY` | Yes | API key authorized to request gallery archive downloads. |
+| `NHENTAI_USER_AGENT` | No | Custom User-Agent used for upstream API and archive requests. |
 
-Configure variables in **Vercel → Project Settings → Environment Variables**, then redeploy. Keep credentials out of source control.
+The archive download operation requires an authenticated API key or user token and the account's download feature access. This service currently uses an API key via the `Authorization: Key ...` header.
+
+Configure the key in **Vercel → Project Settings → Environment Variables**, then redeploy. Keep credentials out of source control.
 
 ## Resource limits
 
@@ -55,12 +57,13 @@ To keep serverless execution predictable, each conversion is subject to these li
 
 - Gallery IDs must be numeric.
 - Maximum of 300 pages per gallery.
-- Maximum of 20 MB per image.
-- Maximum of 180 MB total source-image data.
+- Maximum archive download size of 180 MB.
+- Maximum uncompressed archive size of 350 MB.
+- Maximum of 30 MB per image.
 - Maximum of 60 megapixels per image.
 - Bounded network request timeouts.
 
-The service rejects unsupported or corrupt images and reports upstream API or CDN failures as JSON responses.
+The archive is processed in memory. No archive or PDF is stored between invocations.
 
 ## Local development
 
@@ -75,8 +78,6 @@ The development server listens on port 3000 by default. Set the `PORT` environme
 
 ## Implementation
 
-Gallery metadata is retrieved through the upstream v2 API. Page images are fetched from the provider's image CDN and converted to PDF in memory with fpdf2.
+The service requests a CBZ download URL from the upstream v2 API, downloads the short-lived archive, reads its image entries, and creates a PDF with fpdf2.
 
-The archive download endpoint offered by the upstream provider is not used because this service returns PDF output. The PDF is generated during the request and is not stored between invocations.
-
-Availability depends on the upstream API and image CDN, including their rate limits and hosting-provider access policies.
+The archive download operation is subject to the upstream account's download permissions and rate limits. Availability also depends on the upstream API and archive CDN.
