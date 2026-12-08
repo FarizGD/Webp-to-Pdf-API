@@ -321,7 +321,7 @@ def build_pdf_from_archive(archive_data, gallery_id):
             )
 
     pdf.set_title(f"Gallery {gallery_id}")
-    pdf.set_author("WebP to PDF API")
+    pdf.set_author("FarizDev")
     return bytes(pdf.output()), len(entries)
 
 
@@ -334,7 +334,7 @@ def index():
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101114">
   <meta name="description" content="API documentation for gallery search, gallery information, and PDF conversion.">
-  <title>WebP to PDF API · Documentation</title>
+  <title>FarizDev's NHentai API · Documentation</title>
   <style>
     :root {
       color-scheme: dark;
@@ -500,8 +500,8 @@ def index():
 <body>
   <header class="wrap">
     <div class="eyebrow">API documentation</div>
-    <h1>WebP to PDF API</h1>
-    <p class="lead">A small HTTP API for searching galleries, retrieving gallery metadata, and converting gallery archives into PDF files.</p>
+    <h1>FarizDev's NHentai API</h1>
+    <p class="lead">An API for searching NHentai galleries, retrieving gallery metadata, and converting gallery archives into PDF files.</p>
     <div class="toplinks">
       <a href="https://github.com/FarizGD/Webp-to-Pdf-API">GitHub repository ↗</a>
       <a href="https://github.com/FarizGD/Webp-to-Pdf-API/blob/main/README.md">README ↗</a>
@@ -639,7 +639,7 @@ X-Page-Count: 24</pre>
 
   <footer>
     <div class="wrap">
-      <div>WebP to PDF API · <a href="https://github.com/FarizGD/Webp-to-Pdf-API">Source code on GitHub</a></div>
+      <div>FarizDev's NHentai API · <a href="https://github.com/FarizGD/Webp-to-Pdf-API">Source code on GitHub</a></div>
       <div class="watermark" aria-label="FarizGD watermark">Built by <span>FarizGD</span></div>
     </div>
   </footer>
