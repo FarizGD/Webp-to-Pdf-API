@@ -23,6 +23,42 @@ GET /api/nh_to_pdf?id=123456
 
 Returns an `application/pdf` attachment named with the gallery ID. The response also includes an `X-Page-Count` header.
 
+### Search galleries
+
+```http
+GET /api/search?q=<search_terms>&page=1&sort=newest
+```
+
+Searches galleries using the upstream v2 search endpoint and returns its JSON response.
+
+Parameters:
+
+- `q` (required): Search terms. The `query` parameter is also accepted as an alias.
+- `page` (optional): Page number, defaults to `1`.
+- `sort` (optional): `newest`, `popular`, `popular-week`, or `popular-today`. Defaults to `newest`.
+
+Example:
+
+```http
+GET /api/search?q=english&page=1&sort=popular
+```
+
+### Gallery information
+
+```http
+GET /api/info?id=<gallery_id>
+```
+
+Returns the full JSON metadata for a gallery, including its title, tags, artists, language, page count, and other fields provided by the upstream API.
+
+Example:
+
+```http
+GET /api/info?id=123456
+```
+
+Search and gallery information use public v2 API endpoints and do not require the archive-download API key. They remain subject to upstream rate limits.
+
 ### Health check
 
 ```http
