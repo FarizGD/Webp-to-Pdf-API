@@ -391,6 +391,8 @@ def index():
     button { cursor: pointer; border-color: #8067c5; background: #6d52ad; font-weight: 700; }
     button:hover { background: #8067c5; }
     footer { padding: 24px 0 38px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+    .watermark { color: #777b88; font-size: 12px; letter-spacing: .16em; font-weight: 800; text-transform: uppercase; }
+    .watermark span { color: var(--accent); }
     @media (max-width: 720px) {
       header { padding-top: 42px; }
       .layout { grid-template-columns: 1fr; }
@@ -542,7 +544,10 @@ X-Page-Count: 24</pre>
   </main>
 
   <footer>
-    <div class="wrap">WebP to PDF API · <a href="https://github.com/FarizGD/Webp-to-Pdf-API">Source code on GitHub</a></div>
+    <div class="wrap">
+      <div>WebP to PDF API · <a href="https://github.com/FarizGD/Webp-to-Pdf-API">Source code on GitHub</a></div>
+      <div class="watermark" aria-label="FarisGD watermark">Built by <span>FarisGD</span></div>
+    </div>
   </footer>
 </body>
 </html>"""
