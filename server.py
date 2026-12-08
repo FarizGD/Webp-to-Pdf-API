@@ -1,7 +1,9 @@
 import io
 import os
 import re
-from urllib.parse import urlparse
+import zipfile
+from pathlib import PurePosixPath
+from urllib.parse import urlparse, urljoin
 
 import requests
 from flask import Flask, jsonify, request, send_file
@@ -11,23 +13,20 @@ from PIL import Image, UnidentifiedImageError
 app = Flask(__name__)
 
 API_BASE = "https://nhentai.net/api/v2"
-REQUEST_TIMEOUT = (8, 25)
-MAX_IMAGE_BYTES = 20 * 1024 * 1024
-MAX_TOTAL_IMAGE_BYTES = 180 * 1024 * 1024
+REQUEST_TIMEOUT = (8, 30)
+MAX_ARCHIVE_BYTES = 180 * 1024 * 1024
+MAX_UNCOMPRESSED_BYTES = 350 * 1024 * 1024
+MAX_IMAGE_BYTES = 30 * 1024 * 1024
 MAX_PAGES = 300
+MAX_IMAGE_PIXELS = 60_000_000
 USER_AGENT = os.environ.get(
     "NHENTAI_USER_AGENT",
-    "Webp-to-Pdf-API/3.0 (https://github.com/FarizGD/Webp-to-Pdf-API)",
+    "Webp-to-Pdf-API/4.0 (https://github.com/FarizGD/Webp-to-Pdf-API)",
 )
-
-# NHentai's image CDN. Each host serves the same gallery path.
-IMAGE_HOSTS = (
-    "i.nhentai.net",
-    "i1.nhentai.net",
-    "i2.nhentai.net",
-    "i3.nhentai.net",
-)
-IMAGE_EXTENSIONS = {"j": "jpg", "p": "png", "g": "gif"}
+IMAGE_EXTENSIONS = {
+    ".jpg", ".jpeg", ".png", ".webp", ".bmp",
+    ".gif", ".tif", ".tiff",
+}
 
 
 class UpstreamError(Exception):
@@ -45,202 +44,285 @@ def safe_identifier(value):
 
 
 def api_headers():
-    headers = {
+    api_key = os.environ.get("NHENTAI_API_KEY", "").strip()
+    if not api_key:
+        raise UpstreamError(
+            "NHENTAI_API_KEY is required. Configure an NHentai API key with "
+            "gallery download access in the deployment environment.",
+            503,
+        )
+
+    return {
         "User-Agent": USER_AGENT,
         "Accept": "application/json",
+        "Authorization": f"Key {api_key}",
     }
-    api_key = os.environ.get("NHENTAI_API_KEY", "").strip()
-    if api_key:
-        headers["Authorization"] = f"Key {api_key}"
-    return headers
 
 
-def fetch_gallery(session, gallery_id):
-    url = f"{API_BASE}/galleries/{gallery_id}"
+def request_download_url(session, gallery_id):
+    url = f"{API_BASE}/galleries/{gallery_id}/download"
+
     try:
-        response = session.get(
+        response = session.post(
             url,
+            params={"format": "cbz"},
             headers=api_headers(),
             timeout=REQUEST_TIMEOUT,
         )
     except requests.Timeout as exc:
-        raise UpstreamError("NHentai API request timed out", 504) from exc
+        raise UpstreamError("NHentai download request timed out", 504) from exc
     except requests.RequestException as exc:
         raise UpstreamError("Could not connect to the NHentai API", 502) from exc
 
     if response.status_code == 404:
         raise UpstreamError("Gallery not found", 404)
+    if response.status_code == 401:
+        raise UpstreamError("NHentai rejected the configured API key", 503)
+    if response.status_code == 403:
+        raise UpstreamError(
+            "NHentai denied archive downloads. Check that the API key is valid "
+            "and the account has the allow_downloads feature enabled.",
+            503,
+        )
+    if response.status_code == 422:
+        raise UpstreamError(
+            "NHentai could not create an archive for this gallery", 422
+        )
     if response.status_code == 429:
-        raise UpstreamError(
-            "NHentai API rate limit reached. Wait before retrying.", 429
-        )
-    if response.status_code in (401, 403):
-        raise UpstreamError(
-            "NHentai API denied this request. Check the API key (if configured) "
-            "or whether NHentai is restricting this server's IP.",
-            502,
-        )
+        retry_after = response.headers.get("Retry-After")
+        message = "NHentai download rate limit reached. Wait before retrying."
+        if retry_after:
+            message += f" Retry-After: {retry_after} seconds."
+        raise UpstreamError(message, 429)
+    if response.status_code == 503:
+        raise UpstreamError("NHentai download service is temporarily unavailable", 503)
     if not response.ok:
         raise UpstreamError(
-            f"NHentai API returned HTTP {response.status_code}", 502
+            f"NHentai download endpoint returned HTTP {response.status_code}",
+            502,
         )
 
     try:
-        gallery = response.json()
+        payload = response.json()
     except ValueError as exc:
-        raise UpstreamError("NHentai API returned invalid JSON", 502) from exc
+        raise UpstreamError("NHentai returned invalid download metadata", 502) from exc
     finally:
         response.close()
 
-    if not isinstance(gallery, dict):
-        raise UpstreamError("NHentai API returned an unexpected response", 502)
-    return gallery
+    download_url = payload.get("url") if isinstance(payload, dict) else None
+    if not isinstance(download_url, str) or not download_url:
+        raise UpstreamError("NHentai response did not contain a download URL", 502)
+
+    return download_url
 
 
-def image_extension(page):
-    image_type = page.get("t") if isinstance(page, dict) else None
-    extension = IMAGE_EXTENSIONS.get(image_type)
-    if not extension:
+def validate_download_url(url):
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+
+    if (
+        parsed.scheme != "https"
+        or not host
+        or parsed.username
+        or parsed.password
+        or not (host == "nhentai.net" or host.endswith(".nhentai.net"))
+    ):
         raise UpstreamError(
-            f"Unsupported NHentai image type: {image_type!r}", 502
+            "NHentai returned an unexpected archive download host", 502
         )
-    return extension
+
+    return url
 
 
-def image_url(media_id, page_number, extension, host):
-    # Host is selected only from IMAGE_HOSTS, never from user/API-provided URLs.
-    if host not in IMAGE_HOSTS:
-        raise ValueError("Untrusted image host")
-    return (
-        f"https://{host}/galleries/{media_id}/"
-        f"{page_number}.{extension}"
-    )
+def download_archive(session, url):
+    current_url = validate_download_url(url)
 
-
-def fetch_image(session, media_id, page_number, extension):
-    last_error = None
-
-    for host in IMAGE_HOSTS:
-        uri = image_url(media_id, page_number, extension, host)
+    # Validate every redirect target before following it.
+    for _ in range(4):
         try:
             response = session.get(
-                uri,
-                headers={
-                    "User-Agent": USER_AGENT,
-                    "Referer": "https://nhentai.net/",
-                },
+                current_url,
+                headers={"User-Agent": USER_AGENT},
                 timeout=REQUEST_TIMEOUT,
                 stream=True,
+                allow_redirects=False,
             )
-            if response.status_code in (403, 404):
-                last_error = requests.HTTPError(
-                    f"Image CDN returned HTTP {response.status_code}"
-                )
-                response.close()
-                continue
-            response.raise_for_status()
-
-            content_length = response.headers.get("Content-Length")
-            if content_length and int(content_length) > MAX_IMAGE_BYTES:
-                raise UpstreamError("A source image exceeds the 20 MB limit", 413)
-
-            data = bytearray()
-            for chunk in response.iter_content(chunk_size=64 * 1024):
-                if chunk:
-                    data.extend(chunk)
-                    if len(data) > MAX_IMAGE_BYTES:
-                        raise UpstreamError(
-                            "A source image exceeds the 20 MB limit", 413
-                        )
-
-            response.close()
-            if not data:
-                raise UpstreamError("An image response was empty", 502)
-
-            try:
-                image = Image.open(io.BytesIO(data))
-                image.load()
-                if image.width <= 0 or image.height <= 0:
-                    raise ValueError("Invalid image dimensions")
-                if image.width * image.height > 60_000_000:
-                    raise UpstreamError(
-                        "An image exceeds the 60 megapixel limit", 413
-                    )
-                return image.convert("RGB"), len(data)
-            except (UnidentifiedImageError, OSError) as exc:
-                raise UpstreamError(
-                    "The CDN returned an unsupported or corrupt image", 502
-                ) from exc
-        except UpstreamError:
-            raise
         except requests.Timeout as exc:
-            last_error = exc
+            raise UpstreamError("Archive download timed out", 504) from exc
         except requests.RequestException as exc:
-            last_error = exc
+            raise UpstreamError("Could not download the gallery archive", 502) from exc
 
-    if isinstance(last_error, requests.Timeout):
-        raise UpstreamError("Image CDN request timed out", 504)
-    raise UpstreamError(
-        "Could not retrieve this page from any NHentai image CDN host", 502
-    )
+        if response.is_redirect or response.is_permanent_redirect:
+            location = response.headers.get("Location")
+            response.close()
+            if not location:
+                raise UpstreamError("Archive redirect did not include a location", 502)
+            current_url = validate_download_url(urljoin(current_url, location))
+            continue
 
+        if response.status_code == 429:
+            response.close()
+            raise UpstreamError("Archive CDN rate limit reached", 429)
+        if not response.ok:
+            status = response.status_code
+            response.close()
+            raise UpstreamError(
+                f"Archive server returned HTTP {status}", 502
+            )
 
-def build_pdf(gallery, session):
-    media_id = str(gallery.get("media_id", ""))
-    if not re.fullmatch(r"[0-9]{1,24}", media_id):
-        raise UpstreamError("NHentai returned an invalid media ID", 502)
+        content_length = response.headers.get("Content-Length")
+        if content_length:
+            try:
+                if int(content_length) > MAX_ARCHIVE_BYTES:
+                    response.close()
+                    raise UpstreamError("Archive exceeds the 180 MB limit", 413)
+            except ValueError:
+                pass
 
-    images = gallery.get("images") or {}
-    pages = images.get("pages") if isinstance(images, dict) else None
-    if isinstance(pages, dict):
-        # Be tolerant of APIs returning an index-keyed page object.
+        archive_data = io.BytesIO()
+        total = 0
         try:
-            pages = [pages[key] for key in sorted(pages, key=lambda item: int(item))]
-        except (ValueError, TypeError):
-            pages = list(pages.values())
+            for chunk in response.iter_content(chunk_size=1024 * 256):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > MAX_ARCHIVE_BYTES:
+                    raise UpstreamError("Archive exceeds the 180 MB limit", 413)
+                archive_data.write(chunk)
+        finally:
+            response.close()
 
-    if not isinstance(pages, list) or not pages:
-        raise UpstreamError("No pages were found in this gallery", 404)
-    if len(pages) > MAX_PAGES:
+        if not total:
+            raise UpstreamError("NHentai returned an empty archive", 502)
+
+        return archive_data.getvalue()
+
+    raise UpstreamError("Archive download exceeded the redirect limit", 502)
+
+
+def natural_key(name):
+    return [
+        int(part) if part.isdigit() else part.lower()
+        for part in re.split(r"(\d+)", name)
+    ]
+
+
+def archive_image_entries(archive):
+    entries = []
+    total_uncompressed = 0
+
+    for info in archive.infolist():
+        if info.is_dir():
+            continue
+
+        path = PurePosixPath(info.filename)
+        if (
+            path.is_absolute()
+            or ".." in path.parts
+            or not path.name
+            or path.name.startswith(".")
+            or path.suffix.lower() not in IMAGE_EXTENSIONS
+        ):
+            continue
+
+        if info.file_size > MAX_IMAGE_BYTES:
+            raise UpstreamError(
+                f"Archive image {path.name} exceeds the 30 MB limit", 413
+            )
+
+        total_uncompressed += info.file_size
+        if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
+            raise UpstreamError(
+                "Archive expands beyond the 350 MB processing limit", 413
+            )
+
+        entries.append(info)
+
+    entries.sort(key=lambda info: natural_key(info.filename))
+    if not entries:
         raise UpstreamError(
-            f"Gallery is too large (maximum {MAX_PAGES} pages)", 413
+            "The downloaded archive contains no supported image pages", 422
         )
+    if len(entries) > MAX_PAGES:
+        raise UpstreamError(
+            f"Gallery exceeds the {MAX_PAGES}-page limit", 413
+        )
+
+    return entries
+
+
+def build_pdf_from_archive(archive_data, gallery_id):
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(archive_data), "r")
+    except zipfile.BadZipFile as exc:
+        raise UpstreamError("NHentai download was not a valid ZIP/CBZ archive", 502) from exc
 
     pdf = FPDF(unit="pt")
     pdf.set_auto_page_break(False)
-    total_bytes = 0
 
-    for page_number, page in enumerate(pages, start=1):
-        extension = image_extension(page)
-        image, byte_count = fetch_image(
-            session, media_id, page_number, extension
-        )
-        total_bytes += byte_count
-        if total_bytes > MAX_TOTAL_IMAGE_BYTES:
-            raise UpstreamError(
-                "Gallery exceeds the 180 MB total source-image limit", 413
+    with archive:
+        entries = archive_image_entries(archive)
+
+        for index, info in enumerate(entries, start=1):
+            try:
+                with archive.open(info) as image_file:
+                    image_data = image_file.read(MAX_IMAGE_BYTES + 1)
+
+                if len(image_data) > MAX_IMAGE_BYTES:
+                    raise UpstreamError(
+                        f"Image {info.filename} exceeds the 30 MB limit", 413
+                    )
+
+                with Image.open(io.BytesIO(image_data)) as source:
+                    source.load()
+                    width, height = source.size
+
+                    if width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS:
+                        raise UpstreamError(
+                            f"Image {info.filename} exceeds the image dimension limit",
+                            413,
+                        )
+
+                    image = source.convert("RGB")
+
+                # Fit each image on an A4 page without cropping.
+                page_width = 595.28
+                page_height = 841.89
+                scale = min(page_width / width, page_height / height)
+                draw_width = width * scale
+                draw_height = height * scale
+                x = (page_width - draw_width) / 2
+                y = (page_height - draw_height) / 2
+
+                pdf.add_page(format=(page_width, page_height))
+                image_buffer = io.BytesIO()
+                image.save(image_buffer, format="JPEG", quality=92, optimize=True)
+                image_buffer.seek(0)
+                pdf.image(
+                    image_buffer,
+                    x=x,
+                    y=y,
+                    w=draw_width,
+                    h=draw_height,
+                )
+
+            except UpstreamError:
+                raise
+            except (UnidentifiedImageError, OSError, zipfile.BadZipFile) as exc:
+                raise UpstreamError(
+                    f"Could not process archive page {info.filename}", 422
+                ) from exc
+
+            app.logger.info(
+                "Converted gallery %s page %s/%s",
+                gallery_id,
+                index,
+                len(entries),
             )
 
-        width, height = image.size
-        pdf_width = 595.28
-        pdf_height = pdf_width * height / width
-        if pdf_height > 841.89:
-            pdf_height = 841.89
-            pdf_width = pdf_height * width / height
-
-        pdf.add_page(format=(pdf_width, pdf_height))
-        image_buffer = io.BytesIO()
-        image.save(image_buffer, format="JPEG", quality=92, optimize=True)
-        image_buffer.seek(0)
-        pdf.image(image_buffer, x=0, y=0, w=pdf_width, h=pdf_height)
-
-    title = gallery.get("title") or {}
-    if isinstance(title, dict):
-        pdf.set_title(
-            title.get("english") or title.get("pretty") or title.get("japanese") or "NHentai Gallery"
-        )
+    pdf.set_title(f"Gallery {gallery_id}")
     pdf.set_author("WebP to PDF API")
-    return bytes(pdf.output())
+    return bytes(pdf.output()), len(entries)
 
 
 @app.get("/")
@@ -248,7 +330,7 @@ def index():
     return jsonify({
         "name": "WebP to PDF API",
         "status": "ok",
-        "api": "NHentai API v2",
+        "source": "NHentai v2 CBZ download",
         "endpoint": "/api/nh_to_pdf?id=<gallery_id>",
         "usage": "Returns the generated PDF directly.",
     })
@@ -262,27 +344,22 @@ def nh_to_pdf():
 
     try:
         with requests.Session() as session:
-            gallery = fetch_gallery(session, gallery_id)
-            pdf_bytes = build_pdf(gallery, session)
+            archive_url = request_download_url(session, gallery_id)
+            archive_data = download_archive(session, archive_url)
 
-        title_data = gallery.get("title") or {}
-        title = (
-            title_data.get("english") or title_data.get("pretty")
-            if isinstance(title_data, dict)
-            else None
-        )
-        safe_title = re.sub(
-            r"[^A-Za-z0-9._-]+", "_", str(title or "gallery")
-        ).strip("._")
-        filename = f"{gallery_id}_{safe_title or 'gallery'}.pdf"
+        pdf_bytes, page_count = build_pdf_from_archive(archive_data, gallery_id)
+        filename = f"{gallery_id}.pdf"
 
-        return send_file(
+        response = send_file(
             io.BytesIO(pdf_bytes),
             mimetype="application/pdf",
             as_attachment=True,
             download_name=filename,
             max_age=0,
         )
+        response.headers["X-Page-Count"] = str(page_count)
+        return response
+
     except UpstreamError as exc:
         if exc.status >= 500:
             app.logger.warning("Upstream conversion error: %s", exc)
