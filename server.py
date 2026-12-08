@@ -336,6 +336,94 @@ def index():
     })
 
 
+
+def public_api_get(path, params=None):
+    url = f"{API_BASE}{path}"
+    try:
+        response = requests.get(
+            url,
+            params=params or {},
+            headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+            timeout=REQUEST_TIMEOUT,
+        )
+    except requests.Timeout as exc:
+        raise UpstreamError("NHentai API request timed out", 504) from exc
+    except requests.RequestException as exc:
+        raise UpstreamError("Could not connect to the NHentai API", 502) from exc
+
+    if response.status_code == 404:
+        raise UpstreamError("Gallery or resource not found", 404)
+    if response.status_code == 400:
+        raise UpstreamError("NHentai rejected the supplied search parameters", 400)
+    if response.status_code == 429:
+        retry_after = response.headers.get("Retry-After")
+        message = "NHentai API rate limit reached. Wait before retrying."
+        if retry_after:
+            message += f" Retry-After: {retry_after} seconds."
+        raise UpstreamError(message, 429)
+    if not response.ok:
+        raise UpstreamError(
+            f"NHentai API returned HTTP {response.status_code}", 502
+        )
+
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise UpstreamError("NHentai returned invalid JSON", 502) from exc
+    finally:
+        response.close()
+
+
+@app.get("/api/search")
+def search_galleries():
+    query = request.args.get("q", request.args.get("query", "")).strip()
+    if not query:
+        return error("A search query is required. Use ?q=<search terms>.", 400)
+    if len(query) > 200:
+        return error("Search query must be 200 characters or fewer", 400)
+
+    try:
+        page = int(request.args.get("page", "1"))
+    except (TypeError, ValueError):
+        return error("page must be a positive integer", 400)
+    if page < 1 or page > 1000:
+        return error("page must be between 1 and 1000", 400)
+
+    sort = request.args.get("sort", "newest").strip().lower()
+    allowed_sorts = {"newest", "popular", "popular-week", "popular-today"}
+    if sort not in allowed_sorts:
+        return error(
+            "sort must be one of: newest, popular, popular-week, popular-today",
+            400,
+        )
+
+    try:
+        payload = public_api_get(
+            "/search",
+            params={"query": query, "page": page, "sort": sort},
+        )
+        return jsonify(payload)
+    except UpstreamError as exc:
+        if exc.status >= 500:
+            app.logger.warning("Search API error: %s", exc)
+        return error(str(exc), exc.status)
+
+
+@app.get("/api/info")
+def gallery_info():
+    gallery_id = request.args.get("id", "").strip()
+    if not safe_identifier(gallery_id):
+        return error("A valid numeric ?id parameter is required", 400)
+
+    try:
+        payload = public_api_get(f"/galleries/{gallery_id}")
+        return jsonify(payload)
+    except UpstreamError as exc:
+        if exc.status >= 500:
+            app.logger.warning("Gallery info API error: %s", exc)
+        return error(str(exc), exc.status)
+
+
 @app.get("/api/nh_to_pdf")
 def nh_to_pdf():
     gallery_id = request.args.get("id", "").strip()
