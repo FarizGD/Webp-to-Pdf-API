@@ -546,7 +546,7 @@ X-Page-Count: 24</pre>
   <footer>
     <div class="wrap">
       <div>WebP to PDF API · <a href="https://github.com/FarizGD/Webp-to-Pdf-API">Source code on GitHub</a></div>
-      <div class="watermark" aria-label="FarisGD watermark">Built by <span>FarisGD</span></div>
+      <div class="watermark" aria-label="FarizGD watermark">Built by <span>FarizGD</span></div>
     </div>
   </footer>
 </body>
