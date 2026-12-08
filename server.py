@@ -327,13 +327,225 @@ def build_pdf_from_archive(archive_data, gallery_id):
 
 @app.get("/")
 def index():
-    return jsonify({
-        "name": "WebP to PDF API",
-        "status": "ok",
-        "source": "NHentai v2 CBZ download",
-        "endpoint": "/api/nh_to_pdf?id=<gallery_id>",
-        "usage": "Returns the generated PDF directly.",
-    })
+    return """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101114">
+  <meta name="description" content="API documentation for gallery search, gallery information, and PDF conversion.">
+  <title>WebP to PDF API · Documentation</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #101114;
+      --panel: #181a20;
+      --panel-2: #1e2129;
+      --text: #f2f3f5;
+      --muted: #a1a5b0;
+      --line: #2d303a;
+      --accent: #a78bfa;
+      --green: #86efac;
+      --blue: #93c5fd;
+      --orange: #fdba74;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at 15% 0%, #28203b 0, transparent 38%), var(--bg);
+      color: var(--text);
+      font: 15px/1.65 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .wrap { width: min(100% - 36px, 1040px); margin: 0 auto; }
+    header { padding: 64px 0 38px; }
+    .eyebrow { color: var(--accent); font-size: 12px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+    h1 { margin: 10px 0; font-size: clamp(34px, 6vw, 58px); line-height: 1.08; letter-spacing: -.045em; }
+    .lead { max-width: 650px; color: var(--muted); font-size: 17px; }
+    .toplinks { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 22px; font-size: 14px; }
+    .layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 28px; padding-bottom: 64px; }
+    nav { position: sticky; top: 20px; align-self: start; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: #15171cdd; }
+    nav strong { display: block; margin-bottom: 10px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
+    nav a { display: block; padding: 6px 0; color: #d5d7df; font-size: 14px; }
+    section { margin-bottom: 26px; scroll-margin-top: 20px; }
+    h2 { margin: 0 0 12px; font-size: 23px; letter-spacing: -.025em; }
+    h3 { margin: 0; font-size: 17px; }
+    p { color: var(--muted); }
+    .card { margin: 14px 0; padding: 22px; border: 1px solid var(--line); border-radius: 15px; background: linear-gradient(145deg, var(--panel), #15171c); }
+    .route { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
+    .method { padding: 3px 9px; border-radius: 6px; color: #08130c; background: var(--green); font-size: 11px; font-weight: 900; letter-spacing: .06em; }
+    .path { overflow-wrap: anywhere; color: #fff; font-size: 14px; }
+    .tag { margin-left: auto; color: var(--muted); font-size: 12px; }
+    pre { overflow-x: auto; margin: 14px 0 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: #0c0d10; color: #d8dbe5; font-size: 13px; }
+    .params { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 13px; }
+    .params th, .params td { padding: 9px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    .params th { color: var(--muted); font-weight: 600; }
+    .params code { color: var(--blue); }
+    .note { padding: 13px 15px; border-left: 3px solid var(--orange); border-radius: 7px; background: #fdba7410; color: #d6d0c7; font-size: 13px; }
+    .playground { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 12px; }
+    input, select, button { min-height: 42px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); padding: 0 12px; font: inherit; }
+    input { flex: 1 1 190px; min-width: 0; }
+    button { cursor: pointer; border-color: #8067c5; background: #6d52ad; font-weight: 700; }
+    button:hover { background: #8067c5; }
+    footer { padding: 24px 0 38px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+    @media (max-width: 720px) {
+      header { padding-top: 42px; }
+      .layout { grid-template-columns: 1fr; }
+      nav { position: static; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+      nav strong { width: 100%; }
+      nav a { padding: 2px 0; }
+      .tag { margin-left: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="wrap">
+    <div class="eyebrow">API documentation</div>
+    <h1>WebP to PDF API</h1>
+    <p class="lead">A small HTTP API for searching galleries, retrieving gallery metadata, and converting gallery archives into PDF files.</p>
+    <div class="toplinks">
+      <a href="https://github.com/FarizGD/Webp-to-Pdf-API">GitHub repository ↗</a>
+      <a href="https://github.com/FarizGD/Webp-to-Pdf-API/blob/main/README.md">README ↗</a>
+    </div>
+  </header>
+
+  <main class="wrap layout">
+    <nav aria-label="Documentation">
+      <strong>On this page</strong>
+      <a href="#quickstart">Quick start</a>
+      <a href="#search">Search</a>
+      <a href="#info">Gallery information</a>
+      <a href="#pdf">PDF conversion</a>
+      <a href="#errors">Errors and limits</a>
+      <a href="#config">Configuration</a>
+    </nav>
+
+    <div>
+      <section id="quickstart">
+        <h2>Quick start</h2>
+        <div class="card">
+          <p>All endpoints use HTTP GET and return JSON, except PDF conversion which returns a PDF attachment.</p>
+          <pre>GET /api/search?q=english
+GET /api/info?id=123456
+GET /api/nh_to_pdf?id=123456</pre>
+        </div>
+      </section>
+
+      <section id="search">
+        <h2>Search galleries</h2>
+        <div class="card">
+          <div class="route"><span class="method">GET</span><code class="path">/api/search?q=&lt;terms&gt;</code><span class="tag">JSON</span></div>
+          <p>Search for galleries. The response follows the upstream API's search result structure.</p>
+          <table class="params">
+            <thead><tr><th>Parameter</th><th>Required</th><th>Description</th></tr></thead>
+            <tbody>
+              <tr><td><code>q</code></td><td>Yes</td><td>Search terms. You can use <code>query</code> as an alias.</td></tr>
+              <tr><td><code>page</code></td><td>No</td><td>Page number from 1 to 1000. Default: <code>1</code>.</td></tr>
+              <tr><td><code>sort</code></td><td>No</td><td><code>newest</code>, <code>popular</code>, <code>popular-week</code>, or <code>popular-today</code>.</td></tr>
+            </tbody>
+          </table>
+          <pre>GET /api/search?q=english&amp;page=1&amp;sort=popular</pre>
+          <form class="playground" action="/api/search" method="get" target="_blank">
+            <input name="q" placeholder="Try a search query..." aria-label="Search query" required>
+            <select name="sort" aria-label="Sort order">
+              <option value="newest">Newest</option>
+              <option value="popular">Popular</option>
+              <option value="popular-week">Popular this week</option>
+              <option value="popular-today">Popular today</option>
+            </select>
+            <button type="submit">Try search ↗</button>
+          </form>
+        </div>
+      </section>
+
+      <section id="info">
+        <h2>Gallery information</h2>
+        <div class="card">
+          <div class="route"><span class="method">GET</span><code class="path">/api/info?id=&lt;gallery_id&gt;</code><span class="tag">JSON</span></div>
+          <p>Retrieve metadata for one gallery, including its titles, tags, artists, groups, language, category, page count, upload date, and image metadata.</p>
+          <table class="params">
+            <thead><tr><th>Parameter</th><th>Required</th><th>Description</th></tr></thead>
+            <tbody><tr><td><code>id</code></td><td>Yes</td><td>Numeric gallery ID.</td></tr></tbody>
+          </table>
+          <pre>GET /api/info?id=123456</pre>
+          <form class="playground" action="/api/info" method="get" target="_blank">
+            <input name="id" inputmode="numeric" pattern="[0-9]+" placeholder="Gallery ID" aria-label="Gallery ID" required>
+            <button type="submit">Get info ↗</button>
+          </form>
+        </div>
+      </section>
+
+      <section id="pdf">
+        <h2>PDF conversion</h2>
+        <div class="card">
+          <div class="route"><span class="method">GET</span><code class="path">/api/nh_to_pdf?id=&lt;gallery_id&gt;</code><span class="tag">application/pdf</span></div>
+          <p>Requests a CBZ archive from the upstream API, downloads it, converts its image pages into an A4 PDF, and returns the PDF as an attachment named <code>{gallery_id}.pdf</code>.</p>
+          <table class="params">
+            <thead><tr><th>Parameter</th><th>Required</th><th>Description</th></tr></thead>
+            <tbody><tr><td><code>id</code></td><td>Yes</td><td>Numeric gallery ID.</td></tr></tbody>
+          </table>
+          <pre>GET /api/nh_to_pdf?id=123456
+
+Response:
+Content-Type: application/pdf
+Content-Disposition: attachment; filename="123456.pdf"
+X-Page-Count: 24</pre>
+          <form class="playground" action="/api/nh_to_pdf" method="get">
+            <input name="id" inputmode="numeric" pattern="[0-9]+" placeholder="Gallery ID" aria-label="Gallery ID for PDF conversion" required>
+            <button type="submit">Convert to PDF ↓</button>
+          </form>
+          <p class="note">PDF conversion requires <code>NHENTAI_API_KEY</code> with gallery archive-download access enabled. Search and gallery information do not require this key.</p>
+        </div>
+      </section>
+
+      <section id="errors">
+        <h2>Errors and limits</h2>
+        <div class="card">
+          <p>Errors are returned as JSON with an <code>error</code> message.</p>
+          <pre>{
+  "error": "A valid numeric ?id parameter is required"
+}</pre>
+          <table class="params">
+            <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td><code>400</code></td><td>Invalid or missing parameters.</td></tr>
+              <tr><td><code>404</code></td><td>Gallery or resource not found.</td></tr>
+              <tr><td><code>413</code></td><td>Archive or image exceeds a processing limit.</td></tr>
+              <tr><td><code>422</code></td><td>Archive or gallery content could not be processed.</td></tr>
+              <tr><td><code>429</code></td><td>Upstream rate limit reached.</td></tr>
+              <tr><td><code>502</code>/<code>504</code></td><td>Upstream service or network error.</td></tr>
+              <tr><td><code>503</code></td><td>Required download credentials or access are unavailable.</td></tr>
+            </tbody>
+          </table>
+          <p>PDF conversion limits: 300 pages, 180 MB downloaded archive, 350 MB uncompressed archive, 30 MB per image, and 60 megapixels per image.</p>
+        </div>
+      </section>
+
+      <section id="config">
+        <h2>Configuration</h2>
+        <div class="card">
+          <table class="params">
+            <thead><tr><th>Environment variable</th><th>Required</th><th>Description</th></tr></thead>
+            <tbody>
+              <tr><td><code>NHENTAI_API_KEY</code></td><td>PDF only</td><td>API key authorized for gallery archive downloads.</td></tr>
+              <tr><td><code>NHENTAI_USER_AGENT</code></td><td>No</td><td>Optional custom User-Agent string.</td></tr>
+              <tr><td><code>PORT</code></td><td>No</td><td>Local development server port. Defaults to <code>3000</code>.</td></tr>
+            </tbody>
+          </table>
+          <p>Set environment variables in your deployment dashboard. Keep API credentials out of source control.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">WebP to PDF API · <a href="https://github.com/FarizGD/Webp-to-Pdf-API">Source code on GitHub</a></div>
+  </footer>
+</body>
+</html>"""
 
 
 
